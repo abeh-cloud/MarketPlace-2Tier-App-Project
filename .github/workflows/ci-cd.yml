@@ -1,4 +1,5 @@
-name: MarketPlace - Build, Push and Deploy Backend
+
+name: MarketPlace - Build, Push and Deploy
 
 on:
   push:
@@ -11,33 +12,38 @@ permissions:
   id-token: write
   contents: read
 
+env:
+  AWS_REGION: ${{ vars.AWS_REGION }}
+  ECR_BACKEND_REPOSITORY: ${{ vars.ECR_BACKEND_REPOSITORY }}
+  ECR_FRONTEND_REPOSITORY: ${{ vars.ECR_FRONTEND_REPOSITORY }}
+
 jobs:
-  build-and-push:
-    name: Build and Push Backend and Frontend
+
+  # ==========================================
+  # JOB 1: BUILD AND PUSH BACKEND
+  # ==========================================
+  build-backend:
+    name: Build and Push Backend Image
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Configure AWS Credentials via OIDC
+      - name: Configure AWS Credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
-          aws-region: ${{ vars.AWS_REGION }}
-
-      - name: Verify AWS identity
-        run: aws sts get-caller-identity
+          aws-region: ${{ env.AWS_REGION }}
 
       - name: Login to Amazon ECR
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@v2
 
-      # Build Backend image
       - name: Build Backend Docker image
         env:
           REGISTRY: ${{ steps.login-ecr.outputs.registry }}
-          REPOSITORY: ${{ vars.ECR_BACKEND_REPOSITORY }}
+          REPOSITORY: ${{ env.ECR_BACKEND_REPOSITORY }}
           IMAGE_TAG: ${{ github.sha }}
         run: |
           docker build \
@@ -45,20 +51,40 @@ jobs:
             -f backend/Dockerfile \
             backend/
 
-      # Push Backend image
       - name: Push Backend image to ECR
         env:
           REGISTRY: ${{ steps.login-ecr.outputs.registry }}
-          REPOSITORY: ${{ vars.ECR_BACKEND_REPOSITORY }}
+          REPOSITORY: ${{ env.ECR_BACKEND_REPOSITORY }}
           IMAGE_TAG: ${{ github.sha }}
         run: |
           docker push "$REGISTRY/$REPOSITORY:$IMAGE_TAG"
 
-      # Build Frontend image
+
+  # ==========================================
+  # JOB 2: BUILD AND PUSH FRONTEND
+  # ==========================================
+  build-frontend:
+    name: Build and Push Frontend Image
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
       - name: Build Frontend Docker image
         env:
           REGISTRY: ${{ steps.login-ecr.outputs.registry }}
-          REPOSITORY: ${{ vars.ECR_FRONTEND_REPOSITORY }}
+          REPOSITORY: ${{ env.ECR_FRONTEND_REPOSITORY }}
           IMAGE_TAG: ${{ github.sha }}
         run: |
           docker build \
@@ -66,18 +92,37 @@ jobs:
             -f frontend/Dockerfile \
             frontend/
 
-      # Push Frontend image
       - name: Push Frontend image to ECR
         env:
           REGISTRY: ${{ steps.login-ecr.outputs.registry }}
-          REPOSITORY: ${{ vars.ECR_FRONTEND_REPOSITORY }}
+          REPOSITORY: ${{ env.ECR_FRONTEND_REPOSITORY }}
           IMAGE_TAG: ${{ github.sha }}
         run: |
           docker push "$REGISTRY/$REPOSITORY:$IMAGE_TAG"
 
-      # Invoke the existing deployment script on private EC2
-      - name: Execute deploy.sh on Private EC2 using SSM
-        id: deploy
+
+  # ==========================================
+  # JOB 3: DEPLOY BACKEND TO PRIVATE EC2
+  # ==========================================
+  deploy-backend:
+    name: Deploy Backend to Private EC2
+    runs-on: ubuntu-latest
+
+    needs:
+      - build-backend
+      - build-frontend
+
+    steps:
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Verify AWS identity
+        run: aws sts get-caller-identity
+
+      - name: Execute deploy.sh on EC2 through SSM
         shell: bash
         env:
           EC2_INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
@@ -85,7 +130,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          echo "Invoking backend deployment on EC2..."
+          echo "Deploying backend to private EC2..."
           echo "Image tag: ${IMAGE_TAG}"
 
           DEPLOY_COMMAND="cd /opt/marketplace && export IMAGE_TAG=${IMAGE_TAG} && bash /opt/marketplace/deployment/deploy.sh"
@@ -104,7 +149,7 @@ jobs:
 
           echo "SSM Command ID: ${COMMAND_ID}"
 
-          # Wait for deployment completion
+          # Wait for deployment result
           for attempt in $(seq 1 36); do
 
             STATUS=$(aws ssm get-command-invocation \
@@ -117,7 +162,7 @@ jobs:
 
             case "${STATUS}" in
               Success)
-                echo "Backend deployment completed successfully."
+                echo "Backend deployment successful."
                 exit 0
                 ;;
 
@@ -137,5 +182,5 @@ jobs:
             sleep 10
           done
 
-          echo "Timed out waiting for SSM deployment."
+          echo "Deployment timed out waiting for SSM."
           exit 1
