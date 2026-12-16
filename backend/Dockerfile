@@ -18,7 +18,8 @@ COPY src ./src
 
 EXPOSE 4000
 
-RUN mkdir -p /app/certs \
+RUN apk add --no-cache curl \
+    && mkdir -p /app/certs \
     && curl -fsSL https://truststore.pki.rds.amazonaws.com/eu-west-1/eu-west-1-bundle.pem \
        -o /app/certs/eu-west-1-bundle.pem
 
