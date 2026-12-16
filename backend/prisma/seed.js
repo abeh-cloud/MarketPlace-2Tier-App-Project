@@ -1,8 +1,13 @@
+const fs = require("fs");
 const { PrismaClient } = require("@prisma/client");
 const { PrismaPg } = require("@prisma/adapter-pg");
 
 const adapter = new PrismaPg({
   connectionString: process.env.DATABASE_URL,
+  ssl: {
+    ca: fs.readFileSync("/app/certs/eu-west-1-bundle.pem", "utf8"),
+    rejectUnauthorized: true,
+  },
 });
 
 const prisma = new PrismaClient({
