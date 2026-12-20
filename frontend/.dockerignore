@@ -1,0 +1,16 @@
+# Docker configuration files
+Dockerfile
+.dockerignore
+
+# Git repository
+.git
+.gitignore
+
+# Node dependencies (if present)
+node_modules
+
+# Environment and secret files
+.env
+.env.*
+#nginx configurations
+nginx.conf
