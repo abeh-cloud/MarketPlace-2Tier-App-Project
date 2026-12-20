@@ -1,5 +1,3 @@
-
-
 FROM nginx:alpine
 
 # Copy frontend files, including images and assets
