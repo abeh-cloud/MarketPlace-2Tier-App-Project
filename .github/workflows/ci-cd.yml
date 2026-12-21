@@ -180,7 +180,7 @@ jobs:
           fi
 
           COMMANDS=$(jq -n --arg tag "$IMAGE_TAG" \
-            '{commands:["set -e","cd /opt/marketplace","export IMAGE_TAG=\($tag)","bash /opt/marketplace/deployment/deploy-frontend.sh"]}')
+            '{commands:["set -e","cd /opt/marketplace","export IMAGE_TAG=\($tag)","bash /opt/marketplace/deployment/deploy.sh"]}')
 
           COMMAND_ID=$(aws ssm send-command \
             --instance-ids "$INSTANCE_ID" \
